@@ -138,3 +138,12 @@ drop trigger if exists service_calls_number on service_calls;
 create trigger service_calls_number before insert on service_calls
   for each row execute function service_calls_number();
 create unique index if not exists service_calls_day_no_idx on service_calls (call_date, day_no);
+
+-- Extra dashboard rights: a viewer can also see another person's tasks, and add/edit them when can_edit,
+-- e.g. Revathy (Store Incharge) sees and edits Saju's work. Does not change who anyone reports to.
+create table if not exists extra_viewers (
+  viewer_id int not null references employees(id) on delete cascade,
+  employee_id int not null references employees(id) on delete cascade,
+  primary key (viewer_id, employee_id)
+);
+alter table extra_viewers add column if not exists can_edit boolean not null default false;
