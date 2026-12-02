@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { DateBar, StatusPill } from "@/components/DateBar";
 import { TaskRow } from "@/components/TaskRow";
 import { setDepartmentActive } from "@/app/departments/actions";
-import { canSeeDepartment, requireUser } from "@/lib/auth";
+import { canSeeDepartment, editableIds, requireUser } from "@/lib/auth";
 import { callsByHour, callsForDay, departmentDetail, serviceStats, type CallRow } from "@/lib/dashboard";
 import { callLabel, formatDate, formatStamp, formatTime, isValidDate, today } from "@/lib/time";
 
@@ -25,6 +25,8 @@ export default async function DepartmentPage({
   const detail = await departmentDetail(id, date);
   if (!detail) notFound();
   const { dept, people } = detail;
+  const editable = user.access === "proprietor" ? null : await editableIds(user);
+  const canEdit = (personId: number) => !editable || editable.has(personId);
   const isService = dept.name.toLowerCase() === "service";
   const [stats, calls, hours] = isService
     ? await Promise.all([serviceStats(id, date), callsForDay(id, date), callsByHour(id, date)])
@@ -78,7 +80,7 @@ export default async function DepartmentPage({
               <div>
                 <h3><Link href={`/people/${p.id}`}>{p.name}</Link></h3>
                 <div className="role">{p.role}</div>
-                {user.access === "proprietor" && <Link className="edit-link" href={`/people/${p.id}/edit?date=${date}`}>Edit tasks</Link>}
+                {canEdit(p.id) && <Link className="edit-link" href={`/people/${p.id}/edit?date=${date}`}>Edit tasks</Link>}
               </div>
               {p.submitted_at ? (
                 <span className="pill ok" title="Time the day's tasks were sent">{formatTime(p.submitted_at)}</span>

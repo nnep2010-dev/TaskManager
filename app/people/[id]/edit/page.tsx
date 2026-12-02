@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ensureReport, todaysTasks, type TaskStatus } from "@/lib/bot";
-import { currentUser, requireUser } from "@/lib/auth";
+import { canEditPerson, canSeeDepartment, currentUser, requireUser } from "@/lib/auth";
 import { one, query } from "@/lib/db";
 import { hasChanges, notifyTaskChanges, type TaskChanges } from "@/lib/notify";
 import { formatDate, isValidDate, today } from "@/lib/time";
@@ -19,10 +19,11 @@ const STATUSES: { value: TaskStatus; label: string }[] = [
 async function saveTasks(formData: FormData) {
   "use server";
   const user = await currentUser();
-  if (!user || user.access !== "proprietor") redirect("/");
+  if (!user) redirect("/");
   const employeeId = Number(formData.get("employee_id"));
   const date = String(formData.get("date") ?? "");
   if (!Number.isInteger(employeeId) || !isValidDate(date)) redirect("/");
+  if (!(await canEditPerson(user, employeeId))) redirect("/");
 
   const before = new Map((await todaysTasks(employeeId, date)).map((t) => [t.id, t]));
   const changes: TaskChanges = { added: [], edited: [], removed: [] };
@@ -85,23 +86,24 @@ export default async function EditTasksPage({
   searchParams: Promise<{ date?: string; saved?: string }>;
 }) {
   const user = await requireUser();
-  if (user.access !== "proprietor") notFound();
   const id = Number((await params).id);
   const sp = await searchParams;
   const date = isValidDate(sp.date) ? sp.date : today();
-  if (!Number.isInteger(id)) notFound();
+  if (!Number.isInteger(id) || !(await canEditPerson(user, id))) notFound();
   const person = await one<{ id: number; name: string; phone: string | null; department_id: number; department: string }>(
     "select e.id, e.name, e.phone, e.department_id, d.name as department from employees e join departments d on d.id = e.department_id where e.id = $1",
     [id],
   );
   if (!person) notFound();
   const tasks = await todaysTasks(id, date);
+  const seesDept = canSeeDepartment(user, person.department_id);
+  const backHref = seesDept ? `/departments/${person.department_id}?date=${date}` : `/people/${id}`;
 
   return (
     <>
       <div className="breadcrumb">
-        <Link href={`/?date=${date}`}>All departments</Link> /{" "}
-        <Link href={`/departments/${person.department_id}?date=${date}`}>{person.department}</Link> /{" "}
+        {user.access === "proprietor" && <><Link href={`/?date=${date}`}>All departments</Link> /{" "}</>}
+        {seesDept ? <Link href={`/departments/${person.department_id}?date=${date}`}>{person.department}</Link> : person.department} /{" "}
         <Link href={`/people/${id}`}>{person.name}</Link> /
       </div>
       <h1>Edit tasks · {person.name}</h1>
@@ -157,7 +159,7 @@ export default async function EditTasksPage({
         )}
         <div style={{ display: "flex", gap: 8 }}>
           <button type="submit">Save changes</button>
-          <Link className="btn secondary" href={`/departments/${person.department_id}?date=${date}`}>Back</Link>
+          <Link className="btn secondary" href={backHref}>Back</Link>
         </div>
       </form>
     </>
