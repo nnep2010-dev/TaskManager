@@ -161,9 +161,19 @@ export async function callExportRows(departmentId: number | null, date: string) 
   );
 }
 
+/** People whose tasks this employee may also see (extra_viewers), for links on their own page. */
+export async function alsoSees(employeeId: number) {
+  return query<{ id: number; name: string; role: string }>(
+    `select e.id, e.name, e.role from extra_viewers v join employees e on e.id = v.employee_id
+      where v.viewer_id = $1 and e.active order by e.name`,
+    [employeeId],
+  );
+}
+
 export async function personHistory(employeeId: number, days = 14) {
-  const person = await one<{ id: number; name: string; role: string; department_id: number; department: string; manager: string | null }>(
-    `select e.id, e.name, e.role, e.department_id, d.name as department, m.name as manager
+  const person = await one<{ id: number; name: string; role: string; department_id: number; department: string; manager: string | null; viewer_ids: number[] }>(
+    `select e.id, e.name, e.role, e.department_id, d.name as department, m.name as manager,
+            array(select v.viewer_id from extra_viewers v where v.employee_id = e.id) as viewer_ids
        from employees e join departments d on d.id = e.department_id left join employees m on m.id = e.reports_to
       where e.id = $1`,
     [employeeId],

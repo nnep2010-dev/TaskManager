@@ -1,7 +1,7 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { one } from "./db";
+import { one, query } from "./db";
 
 const COOKIE = "tm_session";
 const secret = () => {
@@ -63,6 +63,31 @@ export function canSeeDepartment(user: SessionUser, departmentId: number) {
   return user.access === "proprietor" || (user.access === "head" && user.department_id === departmentId);
 }
 
-export function canSeePerson(user: SessionUser, person: { id: number; department_id: number }) {
-  return canSeeDepartment(user, person.department_id) || user.employee_id === person.id;
+export function canSeePerson(user: SessionUser, person: { id: number; department_id: number; viewer_ids?: number[] }) {
+  return (
+    canSeeDepartment(user, person.department_id) ||
+    user.employee_id === person.id ||
+    (user.employee_id !== null && (person.viewer_ids ?? []).includes(user.employee_id))
+  );
+}
+
+/** Proprietors edit anyone; others only the people extra_viewers gives them with can_edit. */
+export async function canEditPerson(user: SessionUser, employeeId: number) {
+  if (user.access === "proprietor") return true;
+  if (!user.employee_id) return false;
+  const row = await one<{ ok: boolean }>(
+    "select true as ok from extra_viewers where viewer_id = $1 and employee_id = $2 and can_edit",
+    [user.employee_id, employeeId],
+  );
+  return !!row;
+}
+
+/** Ids of the people this (non-proprietor) user may edit, for showing "Edit tasks" links. */
+export async function editableIds(user: SessionUser): Promise<Set<number>> {
+  if (!user.employee_id) return new Set();
+  const rows = await query<{ employee_id: number }>(
+    "select employee_id from extra_viewers where viewer_id = $1 and can_edit",
+    [user.employee_id],
+  );
+  return new Set(rows.map((r) => r.employee_id));
 }
